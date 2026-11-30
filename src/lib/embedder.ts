@@ -9,12 +9,14 @@ let cachedSessionPromise: Promise<ort.InferenceSession> | null = null;
 
 export async function loadModelMeta(): Promise<ModelMeta> {
   if (!cachedMetaPromise) {
-    cachedMetaPromise = fetch('/models/model_meta.json').then(async (res) => {
-      if (!res.ok) {
-        throw new Error(`Failed to load model metadata (${res.status})`);
+    cachedMetaPromise = fetch('/models/model_meta.json', { cache: 'no-cache' }).then(
+      async (res) => {
+        if (!res.ok) {
+          throw new Error(`Failed to load model metadata (${res.status})`);
+        }
+        return (await res.json()) as ModelMeta;
       }
-      return (await res.json()) as ModelMeta;
-    });
+    );
   }
   return cachedMetaPromise;
 }
@@ -25,7 +27,8 @@ export async function loadEmbedderSession(): Promise<ort.InferenceSession> {
       const meta = await loadModelMeta();
       ort.env.wasm.wasmPaths = '/ort/';
       ort.env.wasm.numThreads = 1;
-      return ort.InferenceSession.create(meta.onnx_path, {
+      const versionedOnnxPath = `${meta.onnx_path}?v=${encodeURIComponent(meta.model_signature)}`;
+      return ort.InferenceSession.create(versionedOnnxPath, {
         executionProviders: ['wasm'],
       });
     })();
