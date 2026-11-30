@@ -1,0 +1,42 @@
+[
+  {
+    "filename": "seed_dog_1_query.jpg",
+    "label": "Verification 1: Match Dog #1023 (reported in Poblacion I)",
+    "description": "Separate photo of the seeded dog reported missing in Barangay I (Poblacion). Try searching from Biga I!"
+  },
+  {
+    "filename": "seed_dog_2_query.jpg",
+    "label": "Match Dog #1003 (reported in Biga I)",
+    "description": "Separate photo of the seeded dog reported missing in Biga I."
+  },
+  {
+    "filename": "new_dog_ref.jpg",
+    "label": "Verification 2a: New Lost Dog Reference (#1005)",
+    "description": "Use this under 'Find a Dog' to file a brand-new Lost Dog Report in Lalaan I."
+  },
+  {
+    "filename": "new_dog_query.jpg",
+    "label": "Verification 2b: New Lost Dog Query (#1005)",
+    "description": "Use this under 'Send a Photo' after filing Verification 2a, and again after marking it reunited."
+  },
+  {
+    "filename": "unmatched_dog_query.jpg",
+    "label": "Verification 3: Unmatched Dog (#1004, no report)",
+    "description": "Dog with no Lost Dog Report in Silang. Good for testing low-similarity warning + Save as a Sighting."
+  },
+  {
+    "filename": "dim_blurry_query.jpg",
+    "label": "Verification 4: Dim & Blurry Query (soft warning)",
+    "description": "Triggers non-blocking dim/blurry quality warnings while still allowing search."
+  },
+  {
+    "filename": "extra_oreo_query.jpg",
+    "label": "Match Oreo (#1019, reported in Adlas)",
+    "description": "Separate query photo of Oreo reported missing in Adlas."
+  },
+  {
+    "filename": "extra_ginger_query.jpg",
+    "label": "Match Ginger (#1022, reported in Balite I)",
+    "description": "Separate query photo of Ginger reported missing in Balite I."
+  }
+]
