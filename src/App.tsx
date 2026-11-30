@@ -192,7 +192,6 @@ export const App: React.FC = () => {
           features={features}
           counts={counts}
           selectedBarangay={selectedBarangay}
-          modelMeta={modelMeta}
           onSelectBarangay={handleSelectBarangay}
         />
       </main>
@@ -279,7 +278,7 @@ export const App: React.FC = () => {
         {sliderMode === 'detail' && detailReportId && (
           <ReportDetailView
             reportId={detailReportId}
-            onResolved={async () => {
+            onMutated={async () => {
               await Promise.all([refreshCounts(), refreshPanel()]);
             }}
             onDone={() => setSliderMode('browse')}
@@ -293,12 +292,12 @@ export const App: React.FC = () => {
             samples={samples}
             modelMeta={modelMeta}
             onCancel={() => setSliderMode('browse')}
-            onCreated={async (barangay) => {
+            onPublished={async (barangay) => {
               setActiveTab('reports');
               setSelectedBarangay(barangay);
-              setSliderMode('browse');
               await Promise.all([refreshCounts(), refreshPanel()]);
             }}
+            onDone={() => setSliderMode('browse')}
           />
         )}
 

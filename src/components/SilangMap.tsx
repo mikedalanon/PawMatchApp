@@ -1,11 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { BarangayCounts, BarangayFeature, BarangayProperties, ModelMeta } from '../types';
+import type { BarangayCounts, BarangayFeature, BarangayProperties } from '../types';
 
 interface SilangMapProps {
   features: BarangayFeature[];
   counts: BarangayCounts;
   selectedBarangay: string | null;
-  modelMeta: ModelMeta | null;
   onSelectBarangay: (name: string | null) => void;
 }
 
@@ -22,7 +21,6 @@ export const SilangMap: React.FC<SilangMapProps> = ({
   features,
   counts,
   selectedBarangay,
-  modelMeta,
   onSelectBarangay,
 }) => {
   const [viewBox, setViewBox] = useState<ViewBox>(BASE_VIEWBOX);
@@ -506,7 +504,7 @@ export const SilangMap: React.FC<SilangMapProps> = ({
         </div>
       </div>
 
-      {/* Floating bottom-left zoom controls + ONNX status chip */}
+      {/* Floating bottom-left zoom controls */}
       <div className="float-bottom-left">
         <div className="zoom-bar" role="group" aria-label="Map zoom controls">
           <button
@@ -532,14 +530,6 @@ export const SilangMap: React.FC<SilangMapProps> = ({
           <button className="zoom-btn" type="button" onClick={() => setViewBox(BASE_VIEWBOX)}>
             Reset
           </button>
-        </div>
-
-        <div
-          className="model-chip"
-          title={modelMeta ? `Model: ${modelMeta.model_signature}` : 'Loading ONNX model'}
-        >
-          <span className="model-dot" aria-hidden="true" />
-          <span>{modelMeta ? `${modelMeta.embedding_dim}-d ONNX` : 'Loading ONNX'}</span>
         </div>
       </div>
     </>

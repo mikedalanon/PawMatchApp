@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { getReportWithLeads, resolveReport } from '../lib/supabase';
+import { deleteReport, getReportWithLeads, resolveReport } from '../lib/supabase';
 import type { LostDogReport, MatchLead } from '../types';
 
 interface ReportDetailViewProps {
   reportId: string;
-  onResolved: () => Promise<void>;
+  onMutated: () => Promise<void>;
   onDone: () => void;
 }
 
@@ -23,21 +23,25 @@ function formatDate(iso: string): string {
 
 export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
   reportId,
-  onResolved,
+  onMutated,
   onDone,
 }) => {
   const [report, setReport] = useState<LostDogReport | null>(null);
   const [leads, setLeads] = useState<MatchLead[]>([]);
   const [loading, setLoading] = useState(true);
-  const [confirmingReunite, setConfirmingReunite] = useState(false);
-  const [resolving, setResolving] = useState(false);
+  const [pendingAction, setPendingAction] = useState<'resolve' | 'delete' | null>(null);
+  const [pin, setPin] = useState('');
+  const [submittingAction, setSubmittingAction] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    setConfirmingReunite(false);
+    setActionError(null);
+    setPendingAction(null);
+    setPin('');
 
     getReportWithLeads(reportId)
       .then((res) => {
@@ -58,18 +62,29 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
     };
   }, [reportId]);
 
-  const handleConfirmReunited = async () => {
-    if (!report) return;
-    setResolving(true);
-    setError(null);
+  const handleConfirmAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!report || !pendingAction) return;
+    setSubmittingAction(true);
+    setActionError(null);
     try {
-      await resolveReport(report.id);
-      await onResolved();
+      if (pendingAction === 'resolve') {
+        await resolveReport(report.id, pin);
+      } else {
+        await deleteReport(report.id, pin);
+      }
+      await onMutated();
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to mark report as reunited.');
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : pendingAction === 'resolve'
+            ? 'Failed to mark report as reunited.'
+            : 'Failed to delete report.'
+      );
     } finally {
-      setResolving(false);
+      setSubmittingAction(false);
     }
   };
 
@@ -111,48 +126,121 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
         <div className="owner-card__contact">{report.owner_contact}</div>
       </div>
 
-      {report.status === 'active' && !confirmingReunite && (
+      {pendingAction === null && (
         <div style={{ marginBottom: 16 }}>
-          <button
-            className="btn btn--secondary"
-            type="button"
-            onClick={() => setConfirmingReunite(true)}
-          >
-            Mark as reunited
-          </button>
+          <div className="owner-actions-row">
+            {report.status === 'active' && (
+              <button
+                className="btn btn--secondary"
+                type="button"
+                onClick={() => {
+                  setPendingAction('resolve');
+                  setPin('');
+                  setActionError(null);
+                }}
+              >
+                Mark as reunited
+              </button>
+            )}
+            <button
+              className="btn btn--danger-ghost"
+              type="button"
+              onClick={() => {
+                setPendingAction('delete');
+                setPin('');
+                setActionError(null);
+              }}
+            >
+              Delete report
+            </button>
+          </div>
           <p className="field-hint">
-            Closes this report as a resolved lost dog report and excludes it from active searches.
+            Requires the 6-digit owner PIN shown when this report was published.
           </p>
         </div>
       )}
 
-      {report.status === 'active' && confirmingReunite && (
-        <div className="confirm-bar">
+      {pendingAction !== null && (
+        <form
+          className={
+            pendingAction === 'delete' ? 'confirm-bar confirm-bar--danger' : 'confirm-bar'
+          }
+          onSubmit={handleConfirmAction}
+        >
           <div>
-            <strong>Confirm reunion for {report.dog_name}</strong>
+            <strong>
+              {pendingAction === 'resolve'
+                ? `Mark ${report.dog_name} as reunited`
+                : `Delete report for ${report.dog_name}`}
+            </strong>
           </div>
-          <p className="field-hint" style={{ color: 'var(--status-warn-ink)' }}>
-            Once resolved, {report.dog_name} will leave the active reference gallery immediately.
+          <p
+            className="field-hint"
+            style={{
+              color:
+                pendingAction === 'delete'
+                  ? 'var(--status-err-ink)'
+                  : 'var(--status-warn-ink)',
+            }}
+          >
+            {pendingAction === 'resolve'
+              ? 'Moves this report to resolved lost dog reports and removes it from active photo searches.'
+              : 'Permanently removes this listing and any attached match leads. This cannot be undone.'}
           </p>
+
+          <div className="field" style={{ marginTop: 10, marginBottom: 0 }}>
+            <label htmlFor="owner-pin-input">6-digit owner PIN</label>
+            <input
+              id="owner-pin-input"
+              className="pin-input"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              pattern="[0-9]{6}"
+              placeholder="000000"
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              required
+            />
+          </div>
+
+          {actionError && (
+            <div className="alert alert--error" style={{ marginTop: 10, marginBottom: 0 }}>
+              {actionError}
+            </div>
+          )}
+
           <div className="confirm-bar__actions">
             <button
-              className="btn btn--primary btn--sm"
-              type="button"
-              disabled={resolving}
-              onClick={handleConfirmReunited}
+              className={
+                pendingAction === 'delete' ? 'btn btn--danger btn--sm' : 'btn btn--primary btn--sm'
+              }
+              type="submit"
+              disabled={submittingAction || pin.length !== 6}
             >
-              {resolving ? 'Updating...' : 'Confirm reunited'}
+              {submittingAction
+                ? pendingAction === 'resolve'
+                  ? 'Updating...'
+                  : 'Deleting...'
+                : pendingAction === 'resolve'
+                  ? 'Confirm reunited'
+                  : 'Confirm delete'}
             </button>
             <button
               className="btn btn--secondary btn--sm"
               type="button"
-              disabled={resolving}
-              onClick={() => setConfirmingReunite(false)}
+              disabled={submittingAction}
+              onClick={() => {
+                setPendingAction(null);
+                setPin('');
+                setActionError(null);
+              }}
             >
-              Keep active
+              Cancel
             </button>
           </div>
-        </div>
+        </form>
       )}
 
       <div className="leads-section">

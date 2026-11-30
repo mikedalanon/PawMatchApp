@@ -111,39 +111,65 @@ export async function createActiveReport(input: {
   reference_photo_url: string;
   embedding: number[];
   model_signature: string;
-}): Promise<LostDogReport> {
-  const { data, error } = await supabase
-    .from('lost_dog_reports')
-    .insert({
-      ...input,
-      status: 'active',
-      resolved_at: null,
-    })
-    .select('*')
-    .single();
+}): Promise<{ report: LostDogReport; ownerPin: string }> {
+  const { data, error } = await supabase.rpc('create_lost_dog_report_with_pin', {
+    p_dog_name: input.dog_name,
+    p_description: input.description,
+    p_barangay: input.barangay,
+    p_last_seen_note: input.last_seen_note,
+    p_owner_name: input.owner_name,
+    p_owner_contact: input.owner_contact,
+    p_reference_photo_url: input.reference_photo_url,
+    p_embedding: input.embedding,
+    p_model_signature: input.model_signature,
+  });
 
   if (error || !data) {
     throw new Error(error?.message || 'Failed to publish Lost Dog Report.');
   }
-  return data as LostDogReport;
+
+  const payload = data as { report?: LostDogReport; owner_pin?: string };
+  if (!payload.report || !payload.owner_pin) {
+    throw new Error('Unexpected response when generating owner PIN.');
+  }
+
+  return {
+    report: payload.report,
+    ownerPin: payload.owner_pin,
+  };
 }
 
-export async function resolveReport(reportId: string): Promise<LostDogReport> {
-  const { data, error } = await supabase
-    .from('lost_dog_reports')
-    .update({
-      status: 'resolved',
-      resolved_at: new Date().toISOString(),
-    })
-    .eq('id', reportId)
-    .eq('status', 'active')
-    .select('*')
-    .single();
+export async function resolveReport(reportId: string, pin: string): Promise<LostDogReport> {
+  const { data, error } = await supabase.rpc('resolve_lost_dog_report', {
+    p_report_id: reportId,
+    p_pin: pin,
+  });
 
-  if (error || !data) {
-    throw new Error(error?.message || 'Failed to mark report as reunited.');
+  if (error) {
+    throw new Error(error.message || 'Failed to mark report as reunited.');
   }
-  return data as LostDogReport;
+
+  const payload = data as { ok?: boolean; error?: string; report?: LostDogReport } | null;
+  if (!payload?.ok || !payload.report) {
+    throw new Error(payload?.error || 'Failed to mark report as reunited.');
+  }
+  return payload.report;
+}
+
+export async function deleteReport(reportId: string, pin: string): Promise<void> {
+  const { data, error } = await supabase.rpc('remove_lost_dog_report', {
+    p_report_id: reportId,
+    p_pin: pin,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Failed to delete report.');
+  }
+
+  const payload = data as { ok?: boolean; error?: string } | null;
+  if (!payload?.ok) {
+    throw new Error(payload?.error || 'Failed to delete report.');
+  }
 }
 
 export async function createMatchLead(input: {

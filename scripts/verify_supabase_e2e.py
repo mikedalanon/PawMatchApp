@@ -88,15 +88,15 @@ def main() -> None:
     assert "Bantay" in top5_names, f"Expected Bantay in Top-5, got {scored[:5]}"
     print(f"Cross-barangay ONNX match check OK: Top-1={scored[0][1]} ({scored[0][2]}, sim={scored[0][0]:.4f})")
 
-    # 3. Verify RLS allows create -> resolve lifecycle, while blocking invalid direct resolved insert
-    blocked = False
+    # 3. Verify direct writes are blocked by RLS, while PIN-gated RPCs handle create -> resolve -> remove
+    blocked_insert = False
     try:
         api_json(
             f"{base_url}/rest/v1/lost_dog_reports",
             key,
             method="POST",
             body={
-                "status": "resolved",
+                "status": "active",
                 "dog_name": "Invalid",
                 "description": "Should fail RLS",
                 "barangay": "Biga I",
@@ -108,9 +108,101 @@ def main() -> None:
             },
         )
     except urllib.error.HTTPError as err:
-        blocked = err.code in (401, 403)
-    assert blocked, "RLS should block direct insert with status='resolved'"
-    print("RLS guard check OK (direct resolved insert blocked).")
+        blocked_insert = err.code in (401, 403)
+    assert blocked_insert, "RLS should block direct INSERT on lost_dog_reports"
+
+    target_id = active_rows[0]["id"]
+    try:
+        api_json(
+            f"{base_url}/rest/v1/lost_dog_reports?id=eq.{target_id}",
+            key,
+            method="PATCH",
+            body={"status": "resolved", "resolved_at": "2026-01-01T00:00:00Z"},
+        )
+    except urllib.error.HTTPError:
+        pass
+    _, check_target = api_json(
+        f"{base_url}/rest/v1/lost_dog_reports?id=eq.{target_id}&select=id,status",
+        key,
+    )
+    assert check_target and check_target[0]["status"] == "active", "Direct PATCH should not alter active report"
+
+    try:
+        api_json(
+            f"{base_url}/rest/v1/lost_dog_reports?id=eq.{target_id}",
+            key,
+            method="DELETE",
+        )
+    except urllib.error.HTTPError:
+        pass
+    _, check_still_there = api_json(
+        f"{base_url}/rest/v1/lost_dog_reports?id=eq.{target_id}&select=id",
+        key,
+    )
+    assert len(check_still_there) == 1, "Direct DELETE should not remove lost_dog_reports row"
+    print("RLS guard check OK (direct INSERT/PATCH/DELETE blocked).")
+
+    # 4. Test PIN-gated RPC create -> wrong PIN -> resolve -> remove
+    _, created = api_json(
+        f"{base_url}/rest/v1/rpc/create_lost_dog_report_with_pin",
+        key,
+        method="POST",
+        body={
+            "p_dog_name": "E2E Temp Dog",
+            "p_description": "Temporary verification report",
+            "p_barangay": "Biga I",
+            "p_last_seen_note": "Test run",
+            "p_owner_name": "E2E Tester",
+            "p_owner_contact": "09170000000",
+            "p_reference_photo_url": sample_photo_url,
+            "p_embedding": q_vec.tolist(),
+            "p_model_signature": meta["model_signature"],
+        },
+    )
+    temp_report = created["report"]
+    temp_id = temp_report["id"]
+    owner_pin = created["owner_pin"]
+    assert len(owner_pin) == 6 and owner_pin.isdigit(), f"Expected 6-digit PIN, got {owner_pin!r}"
+    wrong_pin = "000000" if owner_pin != "000000" else "999999"
+
+    _, bad_resolve = api_json(
+        f"{base_url}/rest/v1/rpc/resolve_lost_dog_report",
+        key,
+        method="POST",
+        body={"p_report_id": temp_id, "p_pin": wrong_pin},
+    )
+    assert bad_resolve.get("ok") is False, f"Wrong PIN resolve should fail: {bad_resolve}"
+
+    _, bad_remove = api_json(
+        f"{base_url}/rest/v1/rpc/remove_lost_dog_report",
+        key,
+        method="POST",
+        body={"p_report_id": temp_id, "p_pin": wrong_pin},
+    )
+    assert bad_remove.get("ok") is False, f"Wrong PIN remove should fail: {bad_remove}"
+
+    _, ok_resolve = api_json(
+        f"{base_url}/rest/v1/rpc/resolve_lost_dog_report",
+        key,
+        method="POST",
+        body={"p_report_id": temp_id, "p_pin": owner_pin},
+    )
+    assert ok_resolve.get("ok") is True and ok_resolve["report"]["status"] == "resolved", f"Resolve failed: {ok_resolve}"
+
+    _, ok_remove = api_json(
+        f"{base_url}/rest/v1/rpc/remove_lost_dog_report",
+        key,
+        method="POST",
+        body={"p_report_id": temp_id, "p_pin": owner_pin},
+    )
+    assert ok_remove.get("ok") is True, f"Remove failed: {ok_remove}"
+
+    _, after_remove = api_json(
+        f"{base_url}/rest/v1/lost_dog_reports?id=eq.{temp_id}&select=id",
+        key,
+    )
+    assert after_remove == [], f"Removed report should no longer be selectable, got {after_remove}"
+    print("PIN RPC lifecycle check OK (create -> wrong PIN rejected -> resolve -> remove).")
     print("Supabase + ONNX E2E verification PASSED.")
 
 

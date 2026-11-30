@@ -11,7 +11,8 @@ interface ReportViewProps {
   samples: SampleQueryItem[];
   modelMeta: ModelMeta | null;
   onCancel: () => void;
-  onCreated: (barangay: string) => Promise<void>;
+  onPublished: (barangay: string) => Promise<void>;
+  onDone: () => void;
 }
 
 export const ReportView: React.FC<ReportViewProps> = ({
@@ -20,7 +21,8 @@ export const ReportView: React.FC<ReportViewProps> = ({
   samples,
   modelMeta,
   onCancel,
-  onCreated,
+  onPublished,
+  onDone,
 }) => {
   const cropperRef = useRef<FaceCropperHandle | null>(null);
   const [barangay, setBarangay] = useState(defaultBarangay || barangays[0] || '');
@@ -32,10 +34,27 @@ export const ReportView: React.FC<ReportViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<QualityWarning[]>([]);
+  const [published, setPublished] = useState<{
+    dogName: string;
+    barangay: string;
+    ownerPin: string;
+  } | null>(null);
+  const [copiedPin, setCopiedPin] = useState(false);
 
   useEffect(() => {
     setBarangay(defaultBarangay || barangays[0] || '');
   }, [defaultBarangay, barangays]);
+
+  const handleCopyPin = async () => {
+    if (!published) return;
+    try {
+      await navigator.clipboard.writeText(published.ownerPin);
+      setCopiedPin(true);
+      window.setTimeout(() => setCopiedPin(false), 2000);
+    } catch {
+      setCopiedPin(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,7 +72,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
       const { embedding, meta: activeMeta } = await embedCroppedCanvas(crop.canvas);
       const photoUrl = await uploadCroppedPhoto('reports', crop.blob);
 
-      await createActiveReport({
+      const { report, ownerPin } = await createActiveReport({
         barangay,
         dog_name: dogName.trim(),
         description: description.trim(),
@@ -65,13 +84,54 @@ export const ReportView: React.FC<ReportViewProps> = ({
         model_signature: activeMeta.model_signature,
       });
 
-      await onCreated(barangay);
+      await onPublished(barangay);
+      setPublished({
+        dogName: report.dog_name,
+        barangay: report.barangay,
+        ownerPin,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to publish lost dog report.');
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (published) {
+    return (
+      <div>
+        <div className="alert alert--ok">
+          Report published for <strong>{published.dogName}</strong> in {published.barangay}.
+        </div>
+
+        <div className="pin-card">
+          <div className="pin-card__head">
+            <span className="pin-card__label">Owner PIN (shown once)</span>
+            <button type="button" className="btn btn--secondary btn--sm" onClick={handleCopyPin}>
+              {copiedPin ? 'Copied' : 'Copy PIN'}
+            </button>
+          </div>
+          <div className="pin-display" aria-label={`Owner PIN ${published.ownerPin}`}>
+            {published.ownerPin}
+          </div>
+          <p className="field-hint">
+            Save this 6-digit PIN before leaving. You will need it to mark this report as reunited
+            or delete the listing.
+          </p>
+        </div>
+
+        <div className="form-actions">
+          <button className="btn btn--primary" type="button" onClick={onDone}>
+            <span>Done, view reports</span>
+            <svg className="m-arrow" viewBox="0 0 12 12" aria-hidden="true">
+              <line className="m-arrow__stem" x1="1" y1="6" x2="8" y2="6" />
+              <polyline className="m-arrow__head" points="5 2 9 6 5 10" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit}>
